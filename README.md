@@ -16,14 +16,14 @@ Our **three-person team** studied how a warehouse robot could reach its destinat
 | 2 | Main warehouse experiments in Newton | Kim Min-ju | [Main repository](https://github.com/xericen/Robot) |
 | 3 | Oral presentation, Korean and English scripts, Q&A preparation, and project report | Lee Do-hyeong | [Presentation and report](#3-presentation-and-project-report) |
 
-**I ran the preliminary experiments and created the final PowerPoint.** Before the warehouse trials, I wanted to see how two collision avoidance algorithms behaved as more agents shared the same space.
+**I ran the preliminary experiments and created the final PowerPoint.** In the 16-agent 2D trials, both algorithms achieved 100% arrival. Yet in three of the five VO runs, at least two agents overlapped along the way.
 
 ---
 
 ## Table of contents
 
-1. [**Preliminary experiments in Motion Sandbox (my part)**](#1-preliminary-experiments-in-motion-sandbox)
-2. [Results by agent count](#2-results-by-agent-count) · [2D](#2d-results) · [3D](#3d-results)
+1. [**Preliminary experiments in Motion Sandbox (my part)**](#1-preliminary-experiments-in-motion-sandbox) · [Problem](#the-problem) · [Solutions](#two-solutions)
+2. [Results by agent count](#2-results-by-agent-count) · [2D](#2d-results) · [3D](#3d-results) · [Trade-offs](#trade-offs-and-limits)
 3. [Presentation and project report](#3-presentation-and-project-report)
 4. [Reproduce the preliminary experiments](#reproduce-the-preliminary-experiments)
 5. [References](#references)
@@ -32,18 +32,38 @@ Our **three-person team** studied how a warehouse robot could reach its destinat
 
 ## 1. Preliminary experiments in Motion Sandbox
 
-- **Velocity Obstacles (VO)** checks which velocities would lead to a collision if nearby agents kept moving at their current velocities.
-- **Optimal Reciprocal Collision Avoidance (ORCA)** splits the adjustment needed to avoid a collision equally between each pair of agents.
+### The problem
 
-I tested **4, 8, 12, 16, and 20 agents** in 2D and 3D. Each run lasted 20 seconds. For every layout, both algorithms started with the same positions, velocities, and goals. Five random seeds (42–46) per setting gave me 100 runs.
+Two agents approach a crossing. Each can reach its goal by going straight, but their paths put them in the same place at the same time. If both turn based on where the other *was* heading, their new paths can still conflict.
+
+Before the warehouse trials, I isolated that interaction in Motion Sandbox. **As the number of agents grows, can they reach their goals within 20 seconds without overlapping?** I also measured how much CPU time each update took for the whole group.
+
+### Two solutions
+
+Both methods start with the velocity each agent would choose if it had a clear path to its goal. Every 0.1 seconds, all agents use the same snapshot to choose their next velocities. Both methods look two seconds ahead.
+
+| Method | How it handles the crossing | Implementation in Motion Sandbox |
+| --- | --- | --- |
+| **Velocity Obstacles (VO)** · [Fiorini & Shiller, 1998][vo-paper] | Each agent rejects velocities that predict a collision if its neighbors keep their current velocities. | [`vo.py`](vo.py) samples speeds and directions and picks the feasible option closest to the preferred velocity. If none qualifies, it tries to delay contact or increase separation. |
+| **Optimal Reciprocal Collision Avoidance (ORCA)** · [van den Berg et al., 2011][orca-paper] | Each agent takes half of the velocity correction needed to avoid a conflict. | [`orca.py`](orca.py) combines the constraints from all neighbors and finds the closest feasible velocity within the speed limit. It relaxes constraints if they conflict. |
+
+### Experiment design
+
+I tested **4, 8, 12, 16, and 20 agents** in an open 2D square and a 3D cube, each 10 m per side. Each agent had a radius of 0.30 m and a speed limit of 1 m/s. Each count used a new layout. For a given dimension, count and seed, both methods started with identical positions, velocities and goals.
+
+Five seeds (42–46) per setting gave me **100 runs**. I recorded three measures.
+
+- **Arrival rate** is the percentage of agents that came within 0.05 m of their goal at least once during the run.
+- **Minimum clearance** is the smallest surface gap between any two agents, including [between time steps](metrics.py). With a radius of 0.30 m each, two agents overlap whenever their centers are less than 0.60 m apart. That gives a negative gap.
+- **CPU time per step** is the simulation's CPU time divided by 200 steps. I excluded scenario generation, clearance analysis and rendering.
 
 ---
 
 ## 2. Results by agent count
 
-**VO is on the left and ORCA is on the right.** The animations show seed 42 at 4× speed. Each dot moves toward the × of the same color. **Reached** counts agents that have reached their goals at least once. **Min gap** turns red if two agents overlap.
+**VO is on the left and ORCA is on the right.** Both animations use my Motion Sandbox trajectories for seed 42 at 4× speed. Each dot moves toward the × of the same color. **Reached** counts first arrivals. **Min gap** turns red once two agents overlap.
 
-The charts summarize all five seeds. Lines show the mean and shaded bands show the range.
+I plotted the results from [all five seeds](#reproduce-the-preliminary-experiments) in Figures 1 and 2. Lines show the mean and shaded bands show the range. CPU time uses a logarithmic scale. The clearance scale differs between figures.
 
 ### 2D results
 
@@ -53,21 +73,42 @@ The charts summarize all five seeds. Lines show the mean and shaded bands show t
 
 ![2D goal arrival, minimum clearance and CPU time per step for VO and ORCA](assets/agent_count_2d.png)
 
-Across the five **20-agent** runs, 95 of 100 agents reached their goals with VO and all 100 did with ORCA. At least one pair overlapped in every VO run. All pairs maintained positive clearance with ORCA.
+*Figure 1. In 2D, the arrival rates coincide at 16 agents even though the minimum clearances differ.*
+
+At **20 agents**, the animation ends with everyone at their goals under both methods. The other four seeds change the picture. Across all five runs, VO recorded 95 arrivals out of 100 and at least one overlap in every run. ORCA recorded 100 arrivals and no overlaps.
 
 ### 3D results
 
 ![VO and ORCA side by side in 3D as the agent count increases from 4 to 20](assets/comparison_3d.gif)
 
-**Watch the minimum gap at 16 agents.** The paths look similar, but the smallest gap in this run is 0.011 m with VO and 0.020 m with ORCA. Agents whose paths appear to cross can be at different heights.
+**Watch the minimum gap at 16 agents.** The smallest gap in this run is 0.011 m with VO and 0.020 m with ORCA. Agents whose paths appear to cross can be at different heights.
 
 ![3D goal arrival, minimum clearance and CPU time per step for VO and ORCA](assets/agent_count_3d.png)
 
-Both methods reached every goal without overlap in all 3D runs. As the count rose from 4 to 20, mean minimum clearance fell from about 0.61 m to 0.02 m for both methods.
+*Figure 2. In 3D, both methods reached every goal without overlap. Mean minimum clearance fell from about 0.61 m at 4 agents to about 0.02 m at 20.*
+
+At 16 agents, the five-seed averages reverse the ordering in the animation. Mean minimum clearance was **0.028 m for VO** and **0.026 m for ORCA**. With five layouts and a difference of only 2 mm, I would hesitate to choose either method on 3D clearance alone.
+
+### Trade-offs and limits
+
+At 20 agents, the two methods produced identical arrival rates in 3D. CPU time still differed by a factor of about nine. The table summarizes the 20-agent results from Figures 1 and 2 across five runs per method.
+
+| Setting | Method | Arrivals | Runs with overlap | Mean CPU time per step |
+| --- | --- | ---: | ---: | ---: |
+| 2D, 20 agents | VO | 95/100 | 5/5 | 39.2 ms |
+| 2D, 20 agents | ORCA | 100/100 | 0/5 | 5.2 ms |
+| 3D, 20 agents | VO | 100/100 | 0/5 | 38.6 ms |
+| 3D, 20 agents | ORCA | 100/100 | 0/5 | 4.4 ms |
+
+**VO trades search resolution for computation time.** In 2D, the grid combines 180 directions with 8 speeds. At 20 agents, each agent checks those 1,440 candidates against 19 neighbors. A coarser grid would reduce the work but could miss a narrow opening. I kept the grid fixed, so the timings apply to that choice.
+
+**ORCA depends on cooperation.** It used less CPU time per step at every tested count, and both agents in each pair followed the same avoidance rule. A worker crossing a robot's path may continue straight. I would test that case separately before relying on an equal split of responsibility.
 
 ### What I learned
 
-Goal arrival alone missed an important difference. In 2D with 16 agents, everyone reached their goals, yet agents overlapped in three of the five VO runs. Measuring clearance made those encounters visible. ORCA also used less CPU time per step at every tested count in both dimensions.
+I would use ORCA as the baseline for another cooperative 2D trial. It kept a positive gap in all 25 runs and reached every goal. I would also keep measuring the closest approach throughout each run. The 16-agent example shows exactly what a final count can hide.
+
+The 3D agents could move vertically, and I sampled their positions in a volume. Those conditions change how often paths intersect. The results describe these five layouts per setting and cannot establish how a ground robot will behave in a crowded aisle.
 
 ---
 
@@ -111,7 +152,7 @@ Keep the seed, dimension and agent count the same within each pair. The `--keep-
 <details>
 <summary>Reproduce the chart values across all 100 runs</summary>
 
-Start a fresh Python session with `python` in the same folder. Paste the block below and press Enter on a blank line. Each row reports the mean, minimum and maximum across five seeds for arrival rate (%), minimum gap (m) and CPU time per step (ms). CPU timings vary by machine.
+Start a fresh Python session with `python` in the same folder. Paste the block below and press Enter on a blank line. For each setting, the script counts runs with an overlap and prints the mean, minimum and maximum across five seeds. The three columns in each array are arrival rate (%), minimum gap (m) and CPU time per step (ms). CPU timings vary by machine.
 
 ```python
 import os
@@ -136,7 +177,9 @@ for dim, n, method in product((2, 3), (4, 8, 12, 16, 20), ("vo", "orca")):
         arrival = 100 * np.isfinite(info["first_arrival_times"]).mean()
         rows.append((arrival, minimum_clearance(result, 0.3), ms))
     values = np.array(rows)
-    print(dim, n, method, "mean", values.mean(0), "min", values.min(0), "max", values.max(0))
+    overlaps = np.count_nonzero(values[:, 1] < 0)
+    print(f"{dim}D, {n} agents, {method.upper()} | runs with overlap: {overlaps}/5")
+    print("mean", values.mean(0), "min", values.min(0), "max", values.max(0))
 ```
 
 </details>
@@ -147,6 +190,9 @@ Run the tests with `python -m unittest -v`.
 
 ## References
 
-- Fiorini and Shiller (1998). [Motion Planning in Dynamic Environments Using Velocity Obstacles](https://doi.org/10.1177/027836499801700706)
-- [Reciprocal n-body Collision Avoidance](https://gamma.cs.unc.edu/ORCA/publications/ORCA.pdf)
-- [RVO2-3D documentation](https://gamma-web.iacs.umd.edu/RVO2/documentation/3d-1.0/) · [RVO2-3D source](https://github.com/snape/RVO2-3D)
+1. Fiorini, P., & Shiller, Z. (1998). [Motion Planning in Dynamic Environments Using Velocity Obstacles][vo-paper]. *The International Journal of Robotics Research, 17*(7), 760–772.
+2. van den Berg, J., Guy, S. J., Lin, M., & Manocha, D. (2011). [Reciprocal n-Body Collision Avoidance][orca-paper]. *Robotics Research*, 3–19. Springer.
+3. RVO2-3D Library. [Version 1.0 documentation](https://gamma-web.iacs.umd.edu/RVO2/documentation/3d-1.0/) and [source code](https://github.com/snape/RVO2-3D). Background on three-dimensional reciprocal avoidance.
+
+[vo-paper]: https://doi.org/10.1177/027836499801700706
+[orca-paper]: https://doi.org/10.1007/978-3-642-19457-3_1
