@@ -25,7 +25,8 @@ Our **three-person team** studied how a warehouse robot could reach its destinat
 1. [**Preliminary experiments in Motion Sandbox (my part)**](#1-preliminary-experiments-in-motion-sandbox)
 2. [Results by agent count](#2-results-by-agent-count) · [2D](#2d-results) · [3D](#3d-results)
 3. [Presentation and project report](#3-presentation-and-project-report)
-4. [References](#references)
+4. [Reproduce the preliminary experiments](#reproduce-the-preliminary-experiments)
+5. [References](#references)
 
 ---
 
@@ -75,6 +76,72 @@ Goal arrival alone missed an important difference. In 2D with 16 agents, everyon
 I created the [final PowerPoint](slides/Warehouse_Robot_EN_Playback.pptx) and placed the simulation clips side by side on slide 11 so the audience could compare the trajectories.
 
 Lee Do-hyeong delivered the presentation, wrote the Korean and English scripts, prepared for the Q&A, and wrote the project report.
+
+---
+
+## Reproduce the preliminary experiments
+
+Use Python 3.10 or later. Open a terminal in the folder containing `main.py` and install the dependencies.
+
+```bash
+python -m pip install -r requirements.txt
+```
+
+**2D · 12 agents** — Run each command separately. Close the animation window before starting the next run.
+
+```bash
+python main.py --dimensions 2 --algorithm vo --agents 12 --seed 42 --keep-running
+python main.py --dimensions 2 --algorithm orca --agents 12 --seed 42 --keep-running
+```
+
+**3D · 16 agents**
+
+```bash
+python main.py --dimensions 3 --algorithm vo --agents 16 --seed 42 --keep-running
+python main.py --dimensions 3 --algorithm orca --agents 16 --seed 42 --keep-running
+```
+
+Keep the seed, dimension and agent count the same within each pair. The `--keep-running` flag runs all 200 steps at 0.1 s per step, even if everyone arrives early. Add `--no-show` for terminal output only.
+
+| Seed 42 | VO | ORCA |
+| --- | --- | --- |
+| 2D, 12 agents | 11/12 reached · −0.051 m minimum gap | 12/12 reached · 0.020 m minimum gap |
+| 3D, 16 agents | 16/16 reached · 0.011 m minimum gap | 16/16 reached · 0.020 m minimum gap |
+
+<details>
+<summary>Reproduce the chart values across all 100 runs</summary>
+
+Start a fresh Python session with `python` in the same folder. Paste the block below and press Enter on a blank line. Each row reports the mean, minimum and maximum across five seeds for arrival rate (%), minimum gap (m) and CPU time per step (ms). CPU timings vary by machine.
+
+```python
+import os
+from itertools import product
+from time import process_time
+for key in ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "OMP_NUM_THREADS"):
+    os.environ[key] = "1"
+
+import numpy as np
+from main import run_simulation
+from metrics import minimum_clearance
+from scenario import generate_scenario
+
+for dim, n, method in product((2, 3), (4, 8, 12, 16, 20), ("vo", "orca")):
+    rows = []
+    for seed in range(42, 47):
+        p, v, goals = generate_scenario(seed, n, dimensions=dim, max_initial_speed=0.8)
+        start = process_time()
+        result, info = run_simulation(method, positions=p, velocities=v, goals=goals,
+                                      steps=200, dt=0.1, stop_on_all_arrived=False)
+        ms = (process_time() - start) * 1000 / 200
+        arrival = 100 * np.isfinite(info["first_arrival_times"]).mean()
+        rows.append((arrival, minimum_clearance(result, 0.3), ms))
+    values = np.array(rows)
+    print(dim, n, method, "mean", values.mean(0), "min", values.min(0), "max", values.max(0))
+```
+
+</details>
+
+Run the tests with `python -m unittest -v`.
 
 ---
 
