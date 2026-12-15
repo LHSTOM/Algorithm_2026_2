@@ -1,8 +1,8 @@
 # Warehouse Robot Path Planning and Collision Avoidance
 
-> **Motion Sandbox · Preliminary study of VO and ORCA in 2D and 3D**
+> **Motion Sandbox · Preliminary VO and ORCA experiments in 2D and 3D**
 >
-> [Watch in 2D](#2d-results) · [Watch in 3D](#3d-results) · [Final slides with playback (PPTX)](slides/Warehouse_Robot_EN_Playback.pptx)
+> [Watch in 2D](#2d-results) · [Watch in 3D](#3d-results) · [270 warehouse runs](#3-newton-warehouse-study) · [Final slides with playback (PPTX)](slides/Warehouse_Robot_EN_Playback.pptx)
 
 ---
 
@@ -13,8 +13,8 @@ Our **three-person team** studied how a warehouse robot could reach its destinat
 | Part | Topic | Research | Deep dive |
 | --- | --- | --- | --- |
 | **1** | **Preliminary VO and ORCA experiments in 2D and 3D, plus the final PowerPoint** | **Lee hyun seok (me)** | **[This post](#1-preliminary-experiments-in-motion-sandbox)** |
-| 2 | Main warehouse experiments in Newton | Kim Min-ju | [Main repository](https://github.com/xericen/Robot) |
-| 3 | Oral presentation, Korean and English scripts, Q&A preparation, and project report | Lee Do-hyeong | [Presentation and report](#3-presentation-and-project-report) |
+| 2 | Main warehouse experiments in Newton | Kim Min-ju | [270-run results](#3-newton-warehouse-study) · [Main repository](https://github.com/xericen/Robot) |
+| 3 | Oral presentation, Korean and English scripts, Q&A preparation, and project report | Lee Do-hyeong | [Presentation and report](#4-presentation-and-project-report) |
 
 **I ran the preliminary experiments and created the final PowerPoint.** In the 16-agent 2D trials, both algorithms achieved 100% arrival. Yet in three of the five VO runs, at least two agents overlapped along the way.
 
@@ -24,9 +24,10 @@ Our **three-person team** studied how a warehouse robot could reach its destinat
 
 1. [**Preliminary experiments in Motion Sandbox (my part)**](#1-preliminary-experiments-in-motion-sandbox) · [Problem](#the-problem) · [Solutions](#two-solutions)
 2. [Results by agent count](#2-results-by-agent-count) · [2D](#2d-results) · [3D](#3d-results) · [Trade-offs](#trade-offs-and-limits)
-3. [Presentation and project report](#3-presentation-and-project-report)
-4. [Reproduce the preliminary experiments](#reproduce-the-preliminary-experiments)
-5. [References](#references)
+3. [Newton warehouse study](#3-newton-warehouse-study) · [270 runs across nine combinations](#results-across-nine-combinations)
+4. [Presentation and project report](#4-presentation-and-project-report)
+5. [Reproduce the preliminary experiments](#reproduce-the-preliminary-experiments)
+6. [References](#references)
 
 ---
 
@@ -102,7 +103,7 @@ At 20 agents, the two methods produced identical arrival rates in 3D. CPU time s
 
 **VO trades search resolution for computation time.** In 2D, the grid combines 180 directions with 8 speeds. At 20 agents, each agent checks those 1,440 candidates against 19 neighbors. A coarser grid would reduce the work but could miss a narrow opening. I kept the grid fixed, so the timings apply to that choice.
 
-**ORCA depends on cooperation.** It used less CPU time per step at every tested count, and both agents in each pair followed the same avoidance rule. A worker crossing a robot's path may continue straight. I would test that case separately before relying on an equal split of responsibility.
+**ORCA depends on cooperation in this setup.** It used less CPU time per step at every tested count. Here, both agents in each pair split the work of avoiding each other. In the warehouse study, workers followed fixed patrols, so the robot had to make the entire adjustment.
 
 ### What I learned
 
@@ -112,7 +113,42 @@ The 3D agents could move vertically, and I sampled their positions in a volume. 
 
 ---
 
-## 3. Presentation and project report
+## 3. Newton warehouse study
+
+In the warehouse, avoiding contact was only part of the task. **Which combination of route planner and local avoidance method could get the robot to its goal while keeping at least 0.35 m away from workers and shelves?**
+
+The [team repository documents 90 runs with A*][warehouse-batch]. The `newton.py` study added 90 runs with Dijkstra and 90 with RRT, bringing the main experiment to **270 runs**. [Slides 9–15 of our final presentation](slides/Warehouse_Robot_EN_Playback.pptx) report the full results. The 100 Motion Sandbox runs above are separate.
+
+### Experimental design
+
+We paired each global planner (**A\***, **Dijkstra**, **RRT**) with each local method (**Naive**, **VO**, **ORCA**). Each pair ran on six warehouse layouts with five environment seeds (42–46). That gave us 30 runs per pair and 90 per local method.
+
+Four workers crossed an aisle and patrolled back and forth. The robot followed waypoints at up to 1.2 m/s. Naive steered away from nearby workers. VO screened 74 candidate velocities over three seconds. ORCA assigned the full avoidance correction to the robot. Newton simulated how the robot tracked the selected velocity and recorded contacts.
+
+### Results across nine combinations
+
+Each cell gives **goal reached / collision-free arrival / safe arrival**. Each criterion builds on the previous one.
+
+| Global planner | Naive | VO | ORCA |
+| --- | ---: | ---: | ---: |
+| A\* | 23 / 16 / 7 | 27 / 23 / **13** | 26 / 21 / 1 |
+| Dijkstra | 23 / 15 / 6 | 27 / 23 / **13** | 26 / 21 / 1 |
+| RRT | 26 / 14 / 6 | **30** / 22 / 12 | 29 / 20 / 5 |
+| **All planners** | **72 / 45 / 19** | **84 / 68 / 38** | **81 / 62 / 7** |
+
+- **237 of 270** runs reached the goal within 180 s. The robot had to be within 0.25 m of the target and moving at 0.02 m/s or less.
+- **175 of 270** reached the goal without any robot contacts during the run.
+- **64 of 270** also maintained at least 0.35 m of clearance from both workers and fixed obstacles throughout the run.
+
+**Why the distinction matters.** Of the 175 collision-free arrivals, 111 came too close to a worker or a fixed obstacle. On [slide 11](slides/Warehouse_Robot_EN_Playback.pptx), the robot followed the same RRT route through the maze (map 4, seed 44). VO arrived safely in 36.633 s. ORCA arrived just 0.067 s later without contact but entered the 0.35 m buffer. Naive timed out.
+
+**Which pair performed best?** RRT + VO reached the goal in all 30 runs and had the shortest mean arrival time (39.05 s). The time averages exclude the 33 runs that missed the deadline. A\* + VO and Dijkstra + VO tied for the most safe arrivals, with 13 each. RRT + VO finished just one safe arrival behind them.
+
+**What changed from the sandbox?** ORCA kept a positive gap in every cooperative 2D trial. In Newton, the robot took full responsibility for avoidance and had to preserve a larger buffer. VO had the most safe arrivals with every planner, but it also took the longest to choose a velocity. Mean decision times were 1.581 ms for VO, 0.071 ms for ORCA and 0.024 ms for Naive. These times cover one robot's local decision, while the sandbox charts measure a full update for all agents.
+
+---
+
+## 4. Presentation and project report
 
 I created the [final PowerPoint](slides/Warehouse_Robot_EN_Playback.pptx) and placed the simulation clips side by side on slide 11 so the audience could compare the trajectories.
 
@@ -193,6 +229,10 @@ Run the tests with `python -m unittest -v`.
 1. Fiorini, P., & Shiller, Z. (1998). [Motion Planning in Dynamic Environments Using Velocity Obstacles][vo-paper]. *The International Journal of Robotics Research, 17*(7), 760–772.
 2. van den Berg, J., Guy, S. J., Lin, M., & Manocha, D. (2011). [Reciprocal n-Body Collision Avoidance][orca-paper]. *Robotics Research*, 3–19. Springer.
 3. RVO2-3D Library. [Version 1.0 documentation](https://gamma-web.iacs.umd.edu/RVO2/documentation/3d-1.0/) and [source code](https://github.com/snape/RVO2-3D). Background on three-dimensional reciprocal avoidance.
+4. Project team. [Newton warehouse experiments with A*][warehouse-batch]. The [90-run measurements][warehouse-data] cover the A* row.
+5. Project team. [Warehouse Robot Path Planning and Collision Avoidance](slides/Warehouse_Robot_EN_Playback.pptx). Slides 6–8 describe the local methods. Slides 9–15 report the design and results of the 270-run study.
 
 [vo-paper]: https://doi.org/10.1177/027836499801700706
 [orca-paper]: https://doi.org/10.1007/978-3-642-19457-3_1
+[warehouse-batch]: https://github.com/xericen/Robot/blob/ac31aa99d96e7acbdffabb7444c0590e1b68c259/README.md#results-from-the-preserved-90-run-batch
+[warehouse-data]: https://github.com/xericen/Robot/blob/ac31aa99d96e7acbdffabb7444c0590e1b68c259/warehouse-collision-avoidance/results/newton/studies/20261117T133155_2c92afba/measurements.csv
